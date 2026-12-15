@@ -1,0 +1,15 @@
+{
+  "name": "market-news-timeline",
+  "version": "1.0.0",
+  "description": "자본시장 뉴스를 10분마다 수집·분류해 시간순으로 보여주는 모바일 웹앱",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "collect": "node src/collect.js",
+    "icons": "node scripts/make-icons.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

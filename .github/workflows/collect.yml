@@ -1,0 +1,79 @@
+# 10분마다 뉴스를 수집·분류해서 GitHub Pages 로 배포한다
+#
+# 저장소 Settings → Secrets and variables → Actions → Variables 에서 바꿀 수 있는 값
+#   GOOGLE_NEWS  구글 뉴스 검색 피드 사용 (기본 0 = 끔.  1 = 켬, 혼자 볼 때만)
+#   SUMMARY      언론사 요약문 표시      (기본 0 = 끔.  1 = 켬, 혼자 볼 때만)
+name: 뉴스 수집·배포
+
+on:
+  schedule:
+    # 정각은 GitHub 서버가 붐벼 지연이 잦아서 2분 늦게: …:02, :12, :22 …
+    - cron: '2-59/10 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write # 60일 비활성 자동중지 방지용 빈 커밋
+  pages: write
+  id-token: write
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      GOOGLE_NEWS: ${{ vars.GOOGLE_NEWS || '0' }}
+      SUMMARY: ${{ vars.SUMMARY || '0' }}
+      SCHEDULE_OFFSET_MIN: '2'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # 직전 회차까지 모은 기사(data/articles.json)를 이어서 쓴다
+      - name: 이전 수집 기록 복원
+        uses: actions/cache/restore@v6
+        with:
+          path: data
+          key: news-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: news-state-
+
+      - name: 수집·분류
+        run: node src/collect.js
+
+      - name: 수집 기록 저장
+        uses: actions/cache/save@v6
+        with:
+          path: data
+          key: news-state-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: public
+
+      - id: deploy
+        uses: actions/deploy-pages@v5
+
+      # 공개 저장소는 60일간 활동이 없으면 예약 실행이 꺼지므로, 50일마다 빈 커밋을 남긴다
+      - name: 자동중지 방지
+        if: github.event_name == 'schedule'
+        run: |
+          last=$(git log -1 --format=%ct)
+          if [ $(( $(date +%s) - last )) -gt $(( 50 * 24 * 3600 )) ]; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit --allow-empty -m 'keepalive [skip ci]'
+            git push
+          fi
